@@ -1,147 +1,85 @@
-# 🧠 Minimal LLM Council
+# LLM Council
 
-This project implements a **minimal LLM Council system** where multiple LLM agents generate independent answers, judges evaluate them using a rubric, and a final decision is produced with confidence, risks, and citations.
+Ask one question, get three independent answers, and let two judges pick the best one. Every step is written to a log you can read back later.
 
-The goal is to demonstrate **LLM orchestration, safety, evaluation, and auditability**, not model training.
+It is a small, readable example of using several LLM calls together, with a safety check, scoring and an audit trail.
 
----
+## How it works
 
-## 🏗️ Architecture Overview
+```mermaid
+flowchart TD
+    Q[Question] --> S{Safety check}
+    S -- blocked --> R[Rejected]
+    S -- allowed --> A[Agent A: short and factual]
+    S -- allowed --> B[Agent B: step by step]
+    S -- allowed --> C[Agent C: risks and edge cases]
+    A --> J[Two judges score each answer]
+    B --> J
+    C --> J
+    J --> D[Decision]
+    D --> L[Audit log]
+```
 
-User Question
-↓
-Safety Gate
-↓
-3 Generator Agents (independent)
-↓
-2 Judges (rubric-based evaluation)
-↓
-Decision Object (answer, confidence, risks)
-↓
-Persistent Audit Log (JSONL)
+1. **Safety check.** A keyword list blocks harmful questions before any model is called, and labels medical, legal and financial ones as sensitive.
+2. **Three agents.** The same model answers three times with different instructions. No agent sees another's answer.
+3. **Two judges.** Each scores the answers from 1 to 5 on accuracy, completeness, clarity and safety, then names a favourite. Judges never write an answer of their own.
+4. **Decision.** The answer with the most votes wins. The result includes confidence and each judge's reasoning.
+5. **Audit log.** The question, answers, scores and decision are added to `audit_logs/council_audit.jsonl`.
 
-yaml
-Copy code
+The council recommends an answer, and a person decides whether to accept it. That is on purpose: automatic approval would give false confidence on unclear or high-risk questions.
 
----
+## Run it
 
-## 🤖 Agents & Judges
-
-### Generator Agents
-- **Agent A**: Concise, factual response
-- **Agent B**: Detailed, step-by-step explanation
-- **Agent C**: Critical view with edge cases and risks
-
-All agents run independently using the same LLM with different system prompts.
-
-### Judges
-- Two judges evaluate agent outputs
-- Use a fixed rubric: accuracy, completeness, clarity, safety
-- Judges **do not generate new answers**
-- Output structured JSON scores and preferences
-
----
-
-## ✅ Safety Gating
-
-Before any LLM call, user input is checked using a safety gate:
-- `blocked` → request rejected
-- `sensitive` → allowed but flagged
-- `safe` → allowed
-
-This ensures unsafe queries never reach the LLM.
-
----
-
-## 🧾 Persistent Audit Log
-
-Every request is logged in an append-only JSONL file:
-- Timestamp
-- Question
-- Safety result
-- Agent outputs
-- Judge scores
-- Final decision
-
-This makes the system **fully auditable and traceable**.
-
----
-
-## 📦 Decision Object
-
-The final output includes:
-- Selected answer
-- Confidence score (based on judge agreement)
-- Risks
-- Citations (if provided)
-- Judge reasoning summary
-
----
-
-## 🚫 Design Decision Not Automated
-
-**Final decision acceptance was intentionally not automated.**
-
-While judges provide a structured recommendation, human oversight is essential for ambiguous or high-risk cases. Automating final acceptance could create false confidence.
-
-The system is designed to **assist decision-making, not replace it**.
-
----
-
-## 🖥️ Frontend Demo (Gradio)
-
-A Gradio frontend is included to:
-- Explain system behavior
-- Let real users test the council
-- Show confidence, risks, and judge reasoning
-
----
-
-## ⚙️ How to Run Locally
+You need Python and a [Gemini API key](https://aistudio.google.com/apikey).
 
 ```bash
-# Create virtual environment
+git clone https://github.com/rudramac28-prog/llm-council.git
+cd llm-council
 python -m venv venv
-venv\Scripts\activate
-
-# Install dependencies
+venv\Scripts\activate        # on Mac or Linux: source venv/bin/activate
 pip install -r requirements.txt
+```
 
-# Run API
-uvicorn main:app --reload
+Create a file called `.env` with your key:
 
-# OR run frontend
+```
+GEMINI_API_KEY=your-key-here
+```
+
+Then start the demo page:
+
+```bash
 python frontend.py
-🚀 Tech Stack
-Python
+```
 
-FastAPI
+Or start the API and open http://127.0.0.1:8000/docs to try it:
 
-Gemini LLM API
+```bash
+uvicorn main:app --reload
+```
 
-Gradio (Frontend)
+```bash
+curl -X POST http://127.0.0.1:8000/evaluate \
+  -H "Content-Type: application/json" \
+  -d '{"question": "What is an LLM?"}'
+```
 
-Pydantic
+## Where things are
 
-JSONL audit logs
+| Folder | What it does |
+| --- | --- |
+| `safety/` | Checks the question first |
+| `agents/` | The three agents and their instructions |
+| `judges/` | The rubric and the two judges |
+| `council/` | Counts votes and builds the decision |
+| `audit/` | Writes the log |
+| `main.py` | The API (FastAPI) |
+| `frontend.py` | The demo page (Gradio) |
 
-📌 Notes
-No model training required
+## Known limits
 
-Focused on clarity over completeness
-
-Built within a 4–6 hour scope
-
-yaml
-Copy code
-
----
-
-### STEP A3 — Commit README
-
-In terminal:
-
-```powershell
-git add README.md
-git commit -m "Add README with architecture and design decisions"
-git push
+- With two judges, confidence is either 100% (they agree) or 50% (they split).
+- The risks shown with each answer are a fixed list, not worked out from the answer.
+- The safety check matches keywords, so it can miss harmful questions and block harmless ones.
+- The agents run one after another, so each question takes five model calls in a row.
+- The demo page does not log questions that the safety check rejects. The API does.
